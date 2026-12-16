@@ -19,7 +19,7 @@ import android.widget.FrameLayout;
 
 /** Tela única: um WebView com o Quaderno. Toda a parte nativa fica na Bridge. */
 public class MainActivity extends Activity {
-    static final int REQ_TREE = 41, REQ_ZIP = 42, REQ_PERM = 43;
+    static final int REQ_TREE = 41, REQ_ZIP = 42, REQ_PERM = 43, REQ_PDF = 44;
 
     FrameLayout root;
     WebView web;
@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
         Uri uri = (res == RESULT_OK && data != null) ? data.getData() : null;
         if (req == REQ_TREE) bridge.onTreeChosen(uri);
         if (req == REQ_ZIP) bridge.onZipChosen(uri);
+        if (req == REQ_PDF) bridge.onPdfsChosen(res == RESULT_OK ? data : null);
     }
 
     @Override

@@ -25,13 +25,7 @@ jobs:
           gradle-version: "8.10.2"
 
       - name: Juntar a interface do app
-        run: |
-          W=android/app/src/main/assets/www
-          mkdir -p "$W"
-          cp android/www/* "$W"/
-          cp app.js styles.css web.css "$W"/
-          cp -r fonts "$W"/
-          cp assets/icon-192.png "$W"/icon-192.png
+        run: sh android/montar-www.sh
 
       - name: Gerar o APK
         env:

@@ -72,6 +72,10 @@
     list: '<path d="M8 6h12M8 12h12M8 18h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="4" cy="6" r="1.3" fill="currentColor"/><circle cx="4" cy="12" r="1.3" fill="currentColor"/><circle cx="4" cy="18" r="1.3" fill="currentColor"/>',
     sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9M20 20v-4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     book: '<path d="M4 4.5h6a2 2 0 0 1 2 2V20a1.6 1.6 0 0 0-1.6-1.6H4z M20 4.5h-6a2 2 0 0 0-2 2V20a1.6 1.6 0 0 1 1.6-1.6H20z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    shelf: '<path d="M4 3.5h3.5v16H4zM9.5 3.5H13v16H9.5zM15 4.6l3.3-.9 3.9 15-3.3.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M2.5 21h19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    plus: '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    trash: '<path d="M4.5 6.5h15M9.5 6.5V4h5v2.5M6.5 6.5l1 14h9l1-14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    out: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     redo: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
   };
   function icon(name) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.innerHTML = ICONS[name]; return s; }
@@ -244,12 +248,13 @@
   }
 
   // ───────────── Navegação ─────────────
-  let route = { name: "home" };
-  const history = []; // para o botão Voltar do Android
+  let route = location.hash === "#livros" ? { name: "livros" } : { name: "home" };
+  if (location.hash) window.history.replaceState(null, "", location.pathname + location.search);
+  const routeStack = []; // para o botão Voltar do Android
   function go(r, back) {
     if (window.speechSynthesis) speechSynthesis.cancel();
     if (IS_ANDROID) AQ.stopSpeaking();
-    if (!back && JSON.stringify(r) !== JSON.stringify(route)) { history.push(route); if (history.length > 60) history.shift(); }
+    if (!back && JSON.stringify(r) !== JSON.stringify(route)) { routeStack.push(route); if (routeStack.length > 60) routeStack.shift(); }
     route = r; render();
     const m = document.getElementById("main");
     if (!r.keepScroll) m.scrollTop = 0;
@@ -259,7 +264,7 @@
   window.__quadernoBack = () => {
     const open = document.querySelector(".modal-backdrop, .drawer.open, .tree.open");
     if (open) { open.classList.remove("open"); if (open.classList.contains("modal-backdrop")) open.remove(); return true; }
-    if (history.length) { const r = history.pop(); go(Object.assign({}, r, { keepScroll: false }), true); return true; }
+    if (routeStack.length) { const r = routeStack.pop(); go(Object.assign({}, r, { keepScroll: false }), true); return true; }
     if (route.name !== "home") { go({ name: "home" }, true); return true; }
     return false; // na tela Hoje, o Voltar sai do app
   };
@@ -291,6 +296,7 @@
     }
     nav.append(h("div", { class: "nav-group" }, "Praticar"));
     nav.append(item("Caderno de questões", "book", { name: "caderno" }, route.name === "caderno"));
+    if (HAS_BOOKS) nav.append(item("Livros", "shelf", { name: "livros" }, route.name === "livros"));
     const due = totalDue();
     nav.append(item("Flashcards", "cards", { name: "decks" }, route.name === "decks" || route.name === "review", due || null));
     nav.append(item("Progresso", "chart", { name: "progress" }, route.name === "progress"));
@@ -327,6 +333,7 @@
     it("Hoje", "home", { name: "home" }, route.name === "home");
     it("Curso", "list", { name: "curso" }, ["curso", "unit", "lesson"].includes(route.name));
     it("Caderno", "book", { name: "caderno" }, route.name === "caderno");
+    if (HAS_BOOKS) it("Livros", "shelf", { name: "livros" }, route.name === "livros");
     it("Flashcards", "cards", { name: "decks" }, route.name === "decks" || route.name === "review", totalDue() || null);
     it("Ajustes", "gear", { name: "settings" }, route.name === "settings" || route.name === "progress");
   }
@@ -335,7 +342,7 @@
     applyTheme();
     renderNav();
     const main = document.getElementById("main"); main.innerHTML = "";
-    const views = { home: viewHome, curso: viewCurso, unit: viewUnit, lesson: viewLesson, caderno: viewCaderno, decks: viewDecks, review: viewReview, progress: viewProgress, settings: viewSettings };
+    const views = { home: viewHome, curso: viewCurso, unit: viewUnit, lesson: viewLesson, caderno: viewCaderno, livros: viewLivros, decks: viewDecks, review: viewReview, progress: viewProgress, settings: viewSettings };
     main.append((views[route.name] || viewHome)());
   }
 
@@ -1096,7 +1103,7 @@
       };
       q.addEventListener("input", fill); fill();
       main.append(q, list);
-      if (api) main.append(h("p", { class: "muted small", style: "margin-top:20px" }, h("button", { class: "btn btn-ghost", onclick: () => api.openBook("Dicionário de Falsos Cognatos.pdf") }, icon("pdf"), "Abrir o PDF original")));
+      if (api) main.append(h("p", { class: "muted small", style: "margin-top:20px" }, h("button", { class: "btn btn-ghost", onclick: () => openBookByName("Dicionário de Falsos Cognatos.pdf") }, icon("pdf"), "Abrir o PDF original")));
       return wrap;
     }
     // páginas editáveis
@@ -1110,7 +1117,7 @@
     if (exAll.length) main.append(idx);
     main.append(h("p", { class: "wb-hint", style: "margin:0 0 14px" }, "Escreva direto nas lacunas. Nos parênteses ( ), um clique marca X. Clique duas vezes em qualquer lugar da página para escrever onde não há lacuna. Tudo fica salvo."));
     main.append(workbookPages(cur.pages, {}));
-    if (cur.lez && api) main.append(h("p", { style: "margin-top:20px" }, h("button", { class: "btn btn-ghost", onclick: () => api.openBook("Dire, Fare, Partire.pdf") }, icon("pdf"), "Abrir o livro em PDF")));
+    if (cur.lez && api) main.append(h("p", { style: "margin-top:20px" }, h("button", { class: "btn btn-ghost", onclick: () => openBookByName("Dire, Fare, Partire.pdf") }, icon("pdf"), "Abrir o livro em PDF")));
     return wrap;
   }
 
@@ -1281,6 +1288,66 @@
     wrap.append(h("div", { class: "panel" }, h("h2", null, "Apagar progresso"), h("p", null, "Zera exercícios, vídeos assistidos e flashcards. Não dá para desfazer."),
       h("button", { class: "btn", style: "color:var(--pomodoro)", onclick: () => { if (confirm("Apagar todo o progresso?" + (IS_ANDROID ? " A cópia de segurança também será substituída." : ""))) { store.ex = {}; store.videos = {}; store.cards = {}; store.days = {}; save(); toast("Progresso apagado"); render(); } } }, "Apagar todo o progresso")));
     page.append(wrap);
+    return page;
+  }
+
+  // ───────────── Livros ─────────────
+  // No tablet: a estante fica em Download/Quaderno/Livros e os PDFs abrem dentro do app (pdf.js).
+  // No PC: os dois livros da pasta Livros, abertos no leitor de PDF do Windows.
+  const HAS_BOOKS = IS_ANDROID || !!(api && api.openBook);
+  const PC_BOOKS = ["Dire, Fare, Partire.pdf", "Dicionário de Falsos Cognatos.pdf"];
+  function bookList() {
+    if (IS_ANDROID) { try { return JSON.parse(AQ.books()); } catch (e) { return []; } }
+    return PC_BOOKS.map((name) => ({ name, cover: "", own: false }));
+  }
+  function bookTitle(name) { return name.replace(/\.pdf$/i, "").replace(/[_]+/g, " "); }
+  function bookProgress() { try { return JSON.parse(localStorage.getItem("quaderno.livros")) || {}; } catch (e) { return {}; } }
+  function openBookIn(b) {
+    if (IS_ANDROID) { markStudy(); location.href = "pdfjs/web/viewer.html?file=" + encodeURIComponent(b.url); return; }
+    api.openBook(b.name);
+  }
+  function openBookByName(name) {
+    const b = bookList().find((x) => x.name === name);
+    if (b) openBookIn(b); else toast("Esse livro não está na estante. Adicione o PDF na aba Livros.");
+  }
+  window.__coversReady = () => { if (route.name === "livros") remoteRender(); };
+  window.__booksAdded = (names, err) => {
+    if (names && names.length) toast(names.length === 1 ? "Livro adicionado: " + bookTitle(names[0]) : names.length + " livros adicionados");
+    else if (err) toast(err);
+    if (route.name === "livros") render();
+  };
+  function viewLivros() {
+    const page = h("div", { class: "page" });
+    const books = bookList();
+    const prog = bookProgress();
+    page.append(h("div", { class: "unit-head" }, h("div", null, h("h1", null, "Livros"),
+      h("p", null, IS_ANDROID ? "Toque num livro para ler. O app guarda a página onde você parou." : "Os livros abrem no leitor de PDF do computador."))));
+    const shelf = h("div", { class: "shelf" });
+    books.forEach((b) => {
+      const pr = prog[b.name] || {};
+      const pages = pr.pages || b.pages || 0;
+      const cover = b.cover ? h("img", { src: b.cover, alt: "" }) : h("span", { class: "cover-fallback" }, h("i", { class: "tric" }), h("b", null, bookTitle(b.name)));
+      const meta = pr.page > 1 && pages ? "Página " + pr.page + " de " + pages : pages ? pages + " páginas" : b.size ? (b.size / 1048576).toFixed(b.size > 10485760 ? 0 : 1) + " MB" : "PDF";
+      const card = h("div", { class: "book" },
+        h("button", { class: "cover", onclick: () => openBookIn(b), "aria-label": "Ler " + bookTitle(b.name) }, cover,
+          pr.page > 1 && pages ? h("span", { class: "book-bar" }, h("i", { style: "width:" + Math.min(100, Math.round(100 * pr.page / pages)) + "%" })) : null),
+        h("div", { class: "book-info" },
+          h("div", null, h("h3", null, bookTitle(b.name)), h("p", null, meta)),
+          IS_ANDROID ? h("div", { class: "book-tools" },
+            h("button", { class: "icon-btn", title: "Abrir em outro app", "aria-label": "Abrir " + bookTitle(b.name) + " em outro app", onclick: () => { if (!AQ.openFile(b.path)) toast("Nenhum outro leitor de PDF instalado"); } }, icon("out")),
+            h("button", { class: "icon-btn", title: "Tirar da estante", "aria-label": "Tirar " + bookTitle(b.name) + " da estante", onclick: () => {
+              if (!confirm("Tirar \u201c" + bookTitle(b.name) + "\u201d da estante? O PDF é apagado de Download/Quaderno/Livros.")) return;
+              if (AQ.removeBook(b.name)) { const p2 = bookProgress(); delete p2[b.name]; localStorage.setItem("quaderno.livros", JSON.stringify(p2)); toast("Livro tirado da estante"); render(); } else toast("Não consegui apagar o arquivo");
+            } }, icon("trash"))) : null));
+      shelf.append(card);
+    });
+    if (IS_ANDROID) shelf.append(h("div", { class: "book" }, h("button", { class: "cover add", onclick: () => AQ.addBook() }, icon("plus"), h("span", null, "Adicionar livro")),
+      h("div", { class: "book-info" }, h("div", null, h("h3", null, "Seus PDFs"), h("p", null, "Escolha um ou mais arquivos")))));
+    page.append(shelf);
+    if (IS_ANDROID) {
+      page.append(h("p", { class: "muted small shelf-note" }, "Os livros ficam em ", h("b", null, "Download › Quaderno › Livros"), ". Um PDF colocado nessa pasta também aparece aqui."));
+      if (books.some((b) => !b.cover)) setTimeout(() => AQ.makeCovers(), 50);
+    }
     return page;
   }
 
