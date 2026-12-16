@@ -1,0 +1,22 @@
+/* Versão para tablet: tela de entrada e ajustes específicos do navegador */
+html, body { overscroll-behavior: none; }
+body.web { min-height: 100vh; min-height: 100dvh; }
+body.booting .sidebar, body.booting main, body.booting #bottom-nav { display: none !important; }
+body.booting { display: block; }
+#boot { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 26px 26px; }
+.boot-card { width: min(420px, 100%); background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; padding: 30px 28px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 18px 50px rgba(29, 38, 32, .1); position: relative; overflow: hidden; }
+.boot-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 5px; background: linear-gradient(90deg, #008C45 0 33.3%, #F4F5F0 33.3% 66.6%, #CD212A 66.6%); }
+.boot-logo { width: 64px; height: 64px; border-radius: 14px; }
+.boot-card h1 { font-family: var(--it); font-weight: 500; font-size: 32px; color: var(--ink); }
+.boot-card p { margin: 0; color: var(--muted); }
+.boot-card input { font: inherit; font-size: 17px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.boot-card input:focus { outline: 2px solid #008C45; border-color: transparent; }
+.boot-card .btn { justify-content: center; min-height: 48px; font-size: 16px; }
+.boot-card .btn-primary { background: #008C45; border-color: #008C45; color: #fff; }
+.boot-card .btn-ghost { color: #1D2620; }
+.boot-msg { min-height: 1.2em; font-size: 14px; }
+.boot-msg.err { color: #B23A31; }
+@media (min-width: 901px) { main { height: 100vh; height: 100dvh; } }
