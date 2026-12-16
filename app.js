@@ -484,63 +484,102 @@
   const TYPE_LABEL = { fill: "completar", choice: "escolher", match: "ligar", stress: "sílaba forte", spell: "soletrar", conj: "conjugar", transform: "transformar", translate: "traduzir", multi: "achar erros", read: "ler em voz alta", listen: "escuta", info: "leitura", open: "escrever", gaps: "escuta", pick: "escuta", dictation: "ditado", quiz: "quiz" };
 
   // ───────────── Aula: vídeo + caderno ─────────────
+  // ───────────── Vídeo + exercícios da unidade ─────────────
+  // O mesmo vídeo continua tocando quando a tela é redesenhada: dá para trocar de exercício ouvindo o áudio.
+  let live = null; // { key, el }
+  function videoEl(u, v) {
+    const vid = videosOf(u)[v - 1]; if (!vid) return null;
+    const k = vKey(u, v);
+    if (live && live.key === k) return live.el;
+    if (live) { try { live.el.pause(); } catch (e) {} }
+    const video = h("video", { controls: true, preload: "metadata", playsinline: true, src: vid.url });
+    const st = store.videos[k] || {};
+    video.addEventListener("loadedmetadata", () => { if (st.t && st.t < video.duration - 5) video.currentTime = st.t; });
+    let last = 0;
+    const keep = () => { const rec = store.videos[k] || {}; rec.t = video.currentTime; store.videos[k] = rec; save(); };
+    video.addEventListener("timeupdate", () => {
+      const now = Date.now(); if (now - last < 4000) return; last = now;
+      const rec = store.videos[k] || {}; rec.t = video.currentTime;
+      if (video.duration && video.currentTime / video.duration > 0.9 && !rec.watched) { rec.watched = true; markStudy(); toast("Vídeo marcado como assistido"); renderNav(); }
+      store.videos[k] = rec; save();
+    });
+    video.addEventListener("pause", keep);
+    live = { key: k, el: video };
+    return video;
+  }
+  const livePlaying = (u) => !!(live && live.key.startsWith(u.id + ":") && !live.el.paused && document.body.contains(live.el));
+  const vWord = IS_WEB ? "Aula " : "Vídeo ";
+
+  // Painel do vídeo: player, troca de vídeo e "já assisti". compact = cartão horizontal (Caderno).
+  function videoPanel(u, v, onVideo, opts) {
+    opts = opts || {};
+    const vnav = h("div", { class: "vnav" });
+    for (let i = 1; i <= videoCount(u); i++) vnav.append(h("button", { class: "vchip" + (i === v ? " active" : "") + (watched(u, i) ? " watched" : ""), onclick: () => onVideo(i) }, vWord + i));
+    const wbtn = h("label", { class: "check small" },
+      h("input", { type: "checkbox", checked: watched(u, v), onchange: (e) => { const k = vKey(u, v); const r = store.videos[k] || {}; r.watched = e.target.checked; store.videos[k] = r; if (r.watched) markStudy(); save(); renderNav(); } }),
+      IS_WEB ? "Já assisti ao vídeo desta aula no PC" : "Já assisti a este vídeo");
+    if (IS_WEB) return h("div", { class: "player-web" + (opts.compact ? " vbox-web" : "") }, vnav, wbtn);
+    const vid = videosOf(u)[v - 1];
+    const media = videoEl(u, v) || h("div", { class: "empty-video" }, h("div", null, h("b", null, "Vídeo " + v + " não encontrado."), h("br"), "Confira a pasta do curso em Ajustes."));
+    const info = h("div", { class: "vinfo" }, h("h2", null, "Vídeo " + v), vid ? h("div", { class: "muted small" }, vid.name) : null,
+      opts.hint ? h("p", { class: "vhint" }, icon("speak"), h("span", null, opts.hint, opts.other ? h("button", { class: "linkish", onclick: opts.other.go }, opts.other.label) : null)) : null, vnav, wbtn);
+    return h("div", { class: opts.compact ? "vbox" : "player" }, h("div", { class: "vmedia" }, media), info);
+  }
+  // Onde está o áudio de um exercício (os áudios ficam no fim do vídeo; a correção, no começo do seguinte)
+  function audioHint(ex) {
+    if (!ex || !ex.instr) return "";
+    const t = ex.instr.replace(/<[^>]+>/g, "");
+    const m = t.match(/[áa]udio\s*(\d+)[^.]*?v[íi]deo\s*(\d+)/i);
+    if (m) return "Este exercício usa o áudio " + m[1] + ", no final do vídeo " + m[2] + ".";
+    if (/[áa]udio|ouça|leitura do professor|compare/i.test(t)) return "Este exercício usa o áudio do final do vídeo " + (ex.afterVideo || 1) + ".";
+    return "";
+  }
+  // Abas de todos os exercícios da unidade, agrupados pelo vídeo a que pertencem
+  function exerciseTabs(u, exs, cur, pick) {
+    const tabs = h("div", { class: "ex-tabs grouped" });
+    const vids = [...new Set(exs.map((e) => e.afterVideo || 0))];
+    vids.forEach((vv) => {
+      const g = h("div", { class: "ex-group" }, h("span", { class: "ex-group-label" }, vv ? vWord + vv : "Extra"));
+      exs.filter((e) => (e.afterVideo || 0) === vv).forEach((e) => g.append(h("button", { class: "ex-tab" + (e === cur ? " active" : ""), onclick: () => pick(e) },
+        h("span", { class: "dot" + (isDone(e) ? " done" : "") }), e.n ? "Ex. " + e.n : e.title)));
+      tabs.append(g);
+    });
+    return tabs;
+  }
+  // Exercícios interativos da unidade (Percorso 1) com o vídeo junto. mk(patch) monta a rota da tela atual.
+  function unitStudy(u, r, mk, compact) {
+    const exs = u.exercises;
+    const firstOf = (vv) => exs.find((e) => e.afterVideo === vv && !isDone(e)) || exs.find((e) => e.afterVideo === vv);
+    const cur = exs.find((e) => e.id === r.ex) || (r.video && firstOf(r.video)) || exs.find((e) => !isDone(e) && e.type !== "info") || exs[0];
+    const v = r.video || cur.afterVideo || 1;
+    // ao trocar de exercício, o vídeo acompanha — a não ser que esteja tocando
+    const pickEx = (e) => go(mk({ ex: e.id, video: livePlaying(u) ? v : e.afterVideo || v }));
+    const pickVideo = (i) => { const e = firstOf(i); go(mk({ video: i, ex: e ? e.id : cur.id })); };
+    const ev = cur.afterVideo || v;
+    const panel = videoPanel(u, v, pickVideo, { compact, hint: audioHint(cur), other: ev !== v ? { label: "Trocar para o vídeo " + ev, go: () => go(mk({ ex: cur.id, video: ev })) } : null });
+    const i = exs.indexOf(cur); const nx = exs[i + 1];
+    const sheet = renderExercise(cur, {
+      next: nx ? () => pickEx(nx) : null,
+      nextLabel: nx ? (nx.afterVideo !== cur.afterVideo ? "Próximo: " + vWord.toLowerCase() + nx.afterVideo : "Próximo exercício") : "Continuar",
+      redo: () => go(mk({ ex: cur.id, video: v, _r: Math.random() }))
+    });
+    return { panel, tabs: exerciseTabs(u, exs, cur, pickEx), sheet };
+  }
+
   function viewLesson() {
     const u = unitById(route.unit); const v = route.video || 1;
     const page = h("div", { class: "page page-wide" });
-    page.append(h("div", { class: "crumbs" }, h("button", { onclick: () => go({ name: "unit", unit: u.id }) }, unitLabel(u) + " · " + u.it), h("span", null, "›"), h("span", null, (IS_WEB ? "Aula " : "Vídeo ") + v)));
+    const mk = (p) => Object.assign({ name: "lesson", unit: u.id, keepScroll: true }, p);
     const wrap = h("div", { class: "lesson" + (IS_WEB ? " no-video" : "") });
-
-    const player = h("div", { class: "player" });
-    const vid = videosOf(u)[v - 1];
-    if (vid) {
-      const video = h("video", { controls: true, preload: "metadata", src: vid.url });
-      const k = vKey(u, v); const st = store.videos[k] || {};
-      video.addEventListener("loadedmetadata", () => { if (st.t && st.t < video.duration - 5) video.currentTime = st.t; });
-      let last = 0;
-      video.addEventListener("timeupdate", () => {
-        const now = Date.now(); if (now - last < 4000) return; last = now;
-        const rec = store.videos[k] || {}; rec.t = video.currentTime;
-        if (video.duration && video.currentTime / video.duration > 0.9 && !rec.watched) { rec.watched = true; markStudy(); toast("Vídeo marcado como assistido"); renderNav(); }
-        store.videos[k] = rec; save();
-      });
-      player.append(video, h("h2", null, "Vídeo " + v), h("div", { class: "muted small" }, vid.name));
-    } else {
-      player.append(h("div", { class: "empty-video" }, h("div", null, h("b", null, "Vídeo " + v + " não encontrado."), h("br"), "Confira a pasta do curso em Ajustes.")));
-    }
-    const vnav = h("div", { class: "vnav" });
-    for (let i = 1; i <= videoCount(u); i++) vnav.append(h("button", { class: "vchip" + (i === v ? " active" : "") + (watched(u, i) ? " watched" : ""), onclick: () => go({ name: "lesson", unit: u.id, video: i }) }, (IS_WEB ? "Aula " : "Vídeo ") + i));
-    const wbtn = h("label", { class: "check small", style: "margin-top:12px" },
-      h("input", { type: "checkbox", checked: watched(u, v), onchange: (e) => { const k = vKey(u, v); const r = store.videos[k] || {}; r.watched = e.target.checked; store.videos[k] = r; if (r.watched) markStudy(); save(); renderNav(); } }),
-      IS_WEB ? "Já assisti ao vídeo desta aula no PC" : "Já assisti a este vídeo");
-    player.append(vnav, wbtn);
-    if (IS_WEB) {
-      // tablet: só a navegação entre aulas e a marcação de vídeo assistido
-      player.innerHTML = "";
-      player.className = "player-web";
-      player.append(vnav, wbtn);
-    }
-    wrap.append(player);
-
-    const side = h("div");
     if (u.kind === "ex") {
-      const exs = u.exercises.filter((e) => e.afterVideo === v);
-      if (!exs.length) {
-        side.append(h("div", { class: "sheet" }, h("div", { class: "sheet-head" }, h("h2", null, "Sem exercícios para este vídeo")),
-          h("p", { class: "instr" }, "O caderno não traz exercícios depois deste vídeo. Assista à aula e siga para o próximo."),
-          v < videoCount(u) ? h("button", { class: "btn btn-primary", onclick: () => go({ name: "lesson", unit: u.id, video: v + 1 }) }, "Ir para o vídeo " + (v + 1)) : null));
-      } else {
-        const cur = exs.find((e) => e.id === route.ex) || exs.find((e) => !isDone(e)) || exs[0];
-        const tabs = h("div", { class: "ex-tabs" });
-        exs.forEach((e) => tabs.append(h("button", { class: "ex-tab" + (e === cur ? " active" : ""), onclick: () => go({ name: "lesson", unit: u.id, video: v, ex: e.id }) },
-          h("span", { class: "dot" + (isDone(e) ? " done" : "") }), e.n ? "Ex. " + e.n : e.title)));
-        const idx = exs.indexOf(cur);
-        side.append(tabs, renderExercise(cur, {
-          next: idx + 1 < exs.length ? () => go({ name: "lesson", unit: u.id, video: v, ex: exs[idx + 1].id }) : v < videoCount(u) ? () => go({ name: "lesson", unit: u.id, video: v + 1 }) : () => go({ name: "unit", unit: u.id }),
-          nextLabel: idx + 1 < exs.length ? "Próximo exercício" : "Continuar",
-          redo: () => go(Object.assign({}, route, { _r: Math.random() }))
-        }));
-      }
+      const st = unitStudy(u, route, mk, false);
+      const vv = route.video || (u.exercises.find((e) => e.id === route.ex) || {}).afterVideo || v;
+      page.append(h("div", { class: "crumbs" }, h("button", { onclick: () => go({ name: "unit", unit: u.id }) }, unitLabel(u) + " · " + u.it), h("span", null, "›"), h("span", null, vWord + vv)));
+      wrap.append(st.panel, h("div", null, st.tabs, st.sheet));
     } else {
+      page.append(h("div", { class: "crumbs" }, h("button", { onclick: () => go({ name: "unit", unit: u.id }) }, unitLabel(u) + " · " + u.it), h("span", null, "›"), h("span", null, vWord + v)));
+      wrap.append(videoPanel(u, v, (i) => go(mk({ video: i, page: null, keepScroll: false })), {}));
+      const side = h("div");
       // Percorsi 2–5: o caderno inteiro da unidade, rolando até a página deste vídeo
       if (!u.pages.length) side.append(h("div", { class: "sheet" }, h("div", { class: "sheet-head" }, h("h2", null, "Sem caderno para esta aula")), h("p", { class: "instr" }, "Esta unidade só tem vídeos.")));
       else {
@@ -548,10 +587,10 @@
         const wb = workbookPages(u.pages, { compact: !IS_WEB });
         side.append(wb);
         const target = u.pages.find((p) => p.img === route.page) || u.pages.find((p) => p.videos.includes(v));
-        if (target) setTimeout(() => { const el = wb.querySelector('[data-img="' + target.img + '"]'); if (el) el.scrollIntoView({ block: "start" }); }, 60);
+        if (target && !route.keepScroll) setTimeout(() => { const el = wb.querySelector('[data-img="' + target.img + '"]'); if (el) el.scrollIntoView({ block: "start" }); }, 60);
       }
+      wrap.append(side);
     }
-    wrap.append(side);
     page.append(wrap);
     return page;
   }
@@ -1075,14 +1114,9 @@
 
     if (cur.u && cur.u.kind === "ex") {
       const u = cur.u;
-      main.append(h("div", { class: "cad-head" }, h("div", { class: "u" }, u.percorso.it + " · " + unitLabel(u) + " · exercícios interativos"), h("h1", null, u.it), h("p", null, u.pt)));
-      const exs = u.exercises.filter((e) => e.type !== "info");
-      const curEx = exs.find((e) => e.id === route.ex) || exs.find((e) => !isDone(e)) || exs[0];
-      const tabs = h("div", { class: "ex-tabs" });
-      exs.forEach((e) => tabs.append(h("button", { class: "ex-tab" + (e === curEx ? " active" : ""), onclick: () => go({ name: "caderno", src: cur.key, ex: e.id }) },
-        h("span", { class: "dot" + (isDone(e) ? " done" : "") }), e.n ? "Ex. " + e.n : e.title)));
-      const i = exs.indexOf(curEx);
-      main.append(tabs, renderExercise(curEx, { next: exs[i + 1] ? () => go({ name: "caderno", src: cur.key, ex: exs[i + 1].id }) : null, nextLabel: "Próximo exercício", redo: () => go({ name: "caderno", src: cur.key, ex: curEx.id, _r: Math.random() }) }));
+      main.append(h("div", { class: "cad-head" }, h("div", { class: "u" }, u.percorso.it + " · " + unitLabel(u) + " · vídeos e exercícios"), h("h1", null, u.it), h("p", null, u.pt)));
+      const st = unitStudy(u, route, (p) => Object.assign({ name: "caderno", src: cur.key, keepScroll: true }, p), true);
+      main.append(st.panel, st.tabs, st.sheet);
       return wrap;
     }
     if (cur.quiz) {
@@ -1111,6 +1145,11 @@
     if (cur.u) head.append(h("div", { class: "u" }, cur.u.percorso.it + " · " + unitLabel(cur.u)), h("h1", null, cur.u.it), h("p", null, cur.u.pt));
     else head.append(h("div", { class: "u" }, cur.parent), h("h1", null, cur.lez ? cur.lez.it : cur.label), h("p", null, (cur.sub || "") + (cur.pages.some((p) => p.key) ? " · cada página tem o gabarito ao lado" : "")));
     main.append(head);
+    if (cur.u && videoCount(cur.u)) {
+      const u = cur.u; const v = route.video || 1;
+      main.append(videoPanel(u, v, (i) => go({ name: "caderno", src: cur.key, video: i, toVideo: true, keepScroll: true }), { compact: true }));
+      if (route.toVideo) setTimeout(() => { const pg = u.pages.find((p) => (p.videos || []).includes(v)); const el = pg && main.querySelector('[data-img="' + pg.img + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80);
+    }
     const idx = h("div", { class: "ex-index" });
     const exAll = cur.pages.flatMap((p) => p.ex.map((e) => ({ e, p })));
     exAll.forEach(({ e, p }) => idx.append(h("button", { class: pageDone(p) ? "done" : "", title: e.title, onclick: () => { const el = main.querySelector('[data-img="' + p.img + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } }, (cur.lez ? "Es. " : "Ex. ") + e.n + (e.title ? " · " + e.title : ""))));

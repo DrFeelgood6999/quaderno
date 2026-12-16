@@ -521,3 +521,21 @@ table.conj-ex .blank { min-width: 0; width: 3.8em; text-align: left; font-size: 
 .book-tools .icon-btn { color: var(--muted); }
 .shelf-note { margin-top: 30px; }
 @media (max-width: 520px) { .shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; } }
+
+/* ── Vídeo junto dos exercícios ── */
+.vinfo .check { margin-top: 12px; }
+.vhint { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius-s); background: var(--signal-soft); color: var(--ink); font-size: 13.5px; line-height: 1.45; }
+.vhint svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--signal); }
+.vbox { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; margin: 0 0 18px; padding: 14px; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius-m); position: sticky; top: 0; z-index: 5; }
+.vbox video { width: 100%; aspect-ratio: 16 / 9; background: #0C1424; border-radius: var(--radius-s); display: block; }
+.vbox .empty-video { border-radius: var(--radius-s); padding: 14px; font-size: 14px; }
+.vbox h2 { font-size: 16px; margin: 0 0 2px; }
+.vbox .vnav { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.vbox-web { margin: 0 0 16px; }
+.ex-tabs.grouped { gap: 10px 16px; }
+.ex-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ex-group-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+@media (max-width: 900px), (orientation: portrait) {
+  .vbox { grid-template-columns: minmax(0, 1fr); position: static; gap: 10px; }
+}
+.vhint .linkish { display: block; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--signal); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
