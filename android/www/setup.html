@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Quaderno</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="web.css">
+  <style>
+    .steps-setup { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+    .st { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .st h2 { font-size: 16px; display: flex; gap: 10px; align-items: center; margin: 0; }
+    .st h2 i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; background: var(--grid); color: var(--muted); flex: none; }
+    .st.ok h2 i { background: #2E8B57; color: #fff; }
+    .st p { margin: 0; font-size: 14px; color: var(--muted); word-break: break-word; }
+    .st .row { gap: 8px; }
+    .boot-card { width: min(560px, 100%); }
+  </style>
+</head>
+<body class="booting">
+  <div id="boot"></div>
+  <script>
+  (function () {
+    const A = window.AndroidQuaderno;
+    const boot = document.getElementById("boot");
+    let busy = null, msg = "";
+    function el(t, a, ...k) { const n = document.createElement(t); for (const x in a || {}) { if (x.startsWith("on")) n.addEventListener(x.slice(2), a[x]); else if (x === "class") n.className = a[x]; else n.setAttribute(x, a[x]); } k.flat().forEach((c) => c != null && n.append(c.nodeType ? c : document.createTextNode(c))); return n; }
+    function btn(label, fn, primary) { return el("button", { class: "btn " + (primary ? "btn-primary" : ""), onclick: fn }, label); }
+    function render() {
+      const perm = A.hasFileAccess(), content = A.contentReady(), root = perm ? A.courseRoot() : "";
+      const zip = perm && !content && !busy ? A.findContentZip() : "";
+      const step = (n, ok, title, ...body) => el("div", { class: "st" + (ok ? " ok" : "") }, el("h2", null, el("i", null, ok ? "✓" : n), title), ...body);
+      boot.innerHTML = "";
+      boot.append(el("div", { class: "boot-card" },
+        el("img", { src: "icon-192.png", alt: "", class: "boot-logo" }),
+        el("h1", null, "Quaderno"),
+        el("p", null, "Três passos para deixar o app completo no tablet."),
+        el("div", { class: "steps-setup" },
+          step(1, perm, "Acesso aos arquivos",
+            el("p", null, perm ? "Liberado." : "Para tocar os vídeos do curso e guardar a cópia de segurança do seu progresso. Na tela que abrir, ative “Permitir acesso a todos os arquivos” e volte."),
+            perm ? null : el("div", { class: "row" }, btn("Permitir acesso", () => A.askFileAccess(), true))),
+          step(2, content, "Conteúdo do curso",
+            el("p", null, busy ? busy : content ? "Instalado." : zip ? "Encontrei o pacote em: " + zip : "Baixe no tablet o arquivo Quaderno-conteudo.zip que o Claude enviou na conversa. Depois toque em Procurar de novo (ou escolha o arquivo)."),
+            content || busy ? null : el("div", { class: "row" },
+              zip ? btn("Instalar conteúdo", () => { busy = "Instalando… isso leva uns segundos."; render(); A.importFound(zip); }, true) : (perm ? btn("Procurar de novo", render, true) : null),
+              btn("Escolher o arquivo", () => { busy = "Instalando… isso leva uns segundos."; render(); A.pickContentZip(); })),
+            msg ? el("p", { style: "color:#B23A31" }, msg) : null),
+          step(3, !!root, "Pasta do curso (vídeos)",
+            el("p", null, root ? root : perm ? "Não encontrei a pasta com Percorso 1, Percorso 2… Escolha a pasta “I'italiano Essenziale” de dentro." : "Depois de liberar o acesso, eu procuro a pasta do curso sozinho."),
+            perm && !root ? el("div", { class: "row" }, btn("Escolher pasta", () => A.chooseRoot())) : null)),
+        btn("Abrir o Quaderno", () => A.openApp(), true)));
+      const open = boot.querySelector(".boot-card > .btn-primary:last-child");
+      if (!content) { open.disabled = true; open.textContent = "Abrir o Quaderno (falta o conteúdo)"; }
+    }
+    window.__onResume = () => { if (!busy) render(); };
+    window.__rootChosen = () => render();
+    window.__importProgress = (n) => { busy = "Instalando… " + n + " arquivos"; render(); };
+    window.__importDone = (ok, m) => { busy = null; msg = ok ? "" : m; render(); if (ok && A.hasFileAccess()) setTimeout(() => A.openApp(), 600); };
+    render();
+  })();
+  </script>
+</body>
+</html>

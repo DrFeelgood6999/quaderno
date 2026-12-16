@@ -1,0 +1,35 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "br.pedro.quaderno"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "br.pedro.quaderno"
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
+        versionName "1." + (System.getenv("VERSION_CODE") ?: "1")
+    }
+    signingConfigs {
+        pedro {
+            storeFile rootProject.file("quaderno.keystore")
+            storePassword "quaderno"
+            keyAlias "quaderno"
+            keyPassword "quaderno"
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.pedro
+        }
+        debug { signingConfig signingConfigs.pedro }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // os vídeos e o conteúdo não vão no APK: o app lê do armazenamento do tablet
+    lint { checkReleaseBuilds false; abortOnError false }
+}

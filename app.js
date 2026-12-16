@@ -7,10 +7,12 @@
   const DIZ = window.DIZIONARIO || [];
   const DECKS = window.DECKS.concat([{ id: "dizionario", unit: null, it: "Dizionario completo", pt: "Todos os verbetes do Dicionário de Falsos Cognatos",
     cards: DIZ.map((e) => [e.it, e.short, "≠ " + e.pt + (e.f ? " · falso cognato" : " · cognato enganoso")]) }]);
-  const api = window.api || null; // presente só no app do PC (Electron)
-  const IS_WEB = !api && !!window.QUADERNO_WEB; // versão para tablet: sem vídeos, conteúdo vindo do Supabase
-  const Q = window.QSync || null;
-  const imgUrl = (p) => (IS_WEB ? (window.CONTENT_URLS && window.CONTENT_URLS[p]) || "" : p);
+  const api = window.api || null; // app do PC (Electron) ou app do tablet (Android)
+  const IS_ANDROID = !!(api && api.android); // app do tablet: tudo local, sem PC e sem nuvem
+  const AQ = IS_ANDROID ? window.AndroidQuaderno : null;
+  const IS_WEB = !api && !!window.QUADERNO_WEB; // versão de navegador: sem vídeos, conteúdo vindo do Supabase
+  const Q = IS_ANDROID ? null : window.QSync || null;
+  const imgUrl = (p) => (IS_WEB ? (window.CONTENT_URLS && window.CONTENT_URLS[p]) || "" : IS_ANDROID ? window.QUADERNO_DATA_URL + p : p);
   const PERSONS = ["io", "tu", "lui/lei", "noi", "voi", "loro"];
 
   // ───────────── Armazenamento ─────────────
@@ -28,7 +30,19 @@
     return s;
   }
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} }
-  function save() { persist(); if (Q) Q.noteChange(); }
+  function save() { persist(); if (Q) Q.noteChange(); if (IS_ANDROID) scheduleBackup(); }
+  // Android: cópia do progresso em Download/Quaderno/progresso.json (sobrevive a desinstalar o app)
+  let backupTimer = null;
+  function scheduleBackup() { clearTimeout(backupTimer); backupTimer = setTimeout(writeBackup, 4000); }
+  function writeBackup() { clearTimeout(backupTimer); try { return api.backup(JSON.stringify(Object.assign({ savedAt: Date.now() }, store))); } catch (e) { return false; } }
+  function readBackup() { try { const t = api.readBackup(); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
+  function applyBackup(b) { ["ex", "videos", "cards", "days", "pages"].forEach((k) => (store[k] = b[k] || {})); store.settings = Object.assign(store.settings, b.settings || {}); persist(); }
+  if (IS_ANDROID) {
+    // app reinstalado ou dados apagados: volta sozinho com o progresso da cópia
+    const empty = !Object.keys(store.ex).length && !Object.keys(store.pages).length && !Object.keys(store.cards).length && !Object.keys(store.days).length;
+    if (empty) { const b = readBackup(); if (b) applyBackup(b); }
+    document.addEventListener("visibilitychange", () => { if (document.hidden) writeBackup(); });
+  }
   function today() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
   function markStudy() { const t = today(); store.days[t] = (store.days[t] || 0) + 1; save(); }
 
@@ -90,8 +104,12 @@
   let voices = [];
   function loadVoices() { voices = (window.speechSynthesis ? speechSynthesis.getVoices() : []).filter((v) => /^it/i.test(v.lang)); }
   if (window.speechSynthesis) { loadVoices(); speechSynthesis.onvoiceschanged = () => { loadVoices(); }; }
-  function hasVoice() { return voices.length > 0; }
+  function hasVoice() { return IS_ANDROID ? AQ.ttsReady() : voices.length > 0; }
   function speak(text) {
+    if (IS_ANDROID) {
+      if (!AQ.ttsReady()) { toast("Instale a voz em italiano para ouvir a pronúncia (veja Ajustes)."); return; }
+      AQ.speak(String(text).replace(/·/g, ""), store.settings.rate || 0.9); return;
+    }
     if (!window.speechSynthesis) return;
     if (!hasVoice()) { toast("Instale uma voz italiana no Windows para ouvir a pronúncia (veja Ajustes)."); return; }
     speechSynthesis.cancel();
@@ -227,13 +245,24 @@
 
   // ───────────── Navegação ─────────────
   let route = { name: "home" };
-  function go(r) {
+  const history = []; // para o botão Voltar do Android
+  function go(r, back) {
     if (window.speechSynthesis) speechSynthesis.cancel();
+    if (IS_ANDROID) AQ.stopSpeaking();
+    if (!back && JSON.stringify(r) !== JSON.stringify(route)) { history.push(route); if (history.length > 60) history.shift(); }
     route = r; render();
     const m = document.getElementById("main");
     if (!r.keepScroll) m.scrollTop = 0;
     m.focus({ preventScroll: true });
   }
+
+  window.__quadernoBack = () => {
+    const open = document.querySelector(".modal-backdrop, .drawer.open, .tree.open");
+    if (open) { open.classList.remove("open"); if (open.classList.contains("modal-backdrop")) open.remove(); return true; }
+    if (history.length) { const r = history.pop(); go(Object.assign({}, r, { keepScroll: false }), true); return true; }
+    if (route.name !== "home") { go({ name: "home" }, true); return true; }
+    return false; // na tela Hoje, o Voltar sai do app
+  };
 
   function ringSvg(pr, label) {
     const ring = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -875,7 +904,7 @@
         list.append(h("div", { class: "item" }, h("span", { class: "idx" }, i + 1), speakBtn(stressMode ? say.toLowerCase() : say), h("span", { class: "read-it", html: shown }), h("span", { class: "pt" }, it.pt)));
       });
       sheet.append(list);
-      if (!hasVoice()) sheet.append(h("p", { class: "muted small", style: "margin-top:12px" }, "Para ouvir a pronúncia pelo botão de som, instale uma voz italiana no Windows (veja Ajustes). O áudio do professor está no vídeo."));
+      if (!hasVoice()) sheet.append(h("p", { class: "muted small", style: "margin-top:12px" }, "Para ouvir a pronúncia pelo botão de som, instale uma voz italiana " + (IS_ANDROID ? "no tablet" : "no Windows") + " (veja Ajustes). O áudio do professor está no vídeo."));
       return {};
     },
 
@@ -1214,25 +1243,43 @@
     if (!IS_WEB) {
     const pathBox = h("div", { class: "path-box" }, course.root || "Pasta não encontrada");
     wrap.append(h("div", { class: "panel" }, h("h2", null, "Pasta do curso"),
-      h("p", null, "A pasta que contém Percorso 1, Percorso 2 e os outros. Por padrão o app procura ao lado da pasta dele."),
+      h("p", null, IS_ANDROID ? "A pasta com Percorso 1, Percorso 2 e os outros, de onde vêm os vídeos. O app procura sozinho dentro de Download; se mudar a pasta de lugar, escolha de novo aqui." : "A pasta que contém Percorso 1, Percorso 2 e os outros. Por padrão o app procura ao lado da pasta dele."),
       pathBox,
       h("div", { class: "row" },
         h("button", { class: "btn btn-primary", disabled: !api, onclick: async () => { const r = await api.chooseRoot(); if (r) { await scanCourse(); toast(course.ok ? "Pasta do curso encontrada" : "Essa pasta não tem o Percorso 1"); render(); } } }, "Escolher pasta"),
         course.ok ? h("span", { class: "muted small" }, Object.values(course.percorsi).reduce((s, p) => s + Object.values(p.units).reduce((a, v) => a + v.length, 0), 0) + " vídeos encontrados em " + Object.keys(course.percorsi).length + " percorsi") : null)));
-    wrap.append(h("div", { class: "panel" }, h("h2", null, "Atalho na Área de Trabalho"), h("p", null, "O app cria o atalho sozinho na primeira vez que abre. Se você apagou o atalho, crie de novo aqui."),
+    if (!IS_ANDROID) wrap.append(h("div", { class: "panel" }, h("h2", null, "Atalho na Área de Trabalho"), h("p", null, "O app cria o atalho sozinho na primeira vez que abre. Se você apagou o atalho, crie de novo aqui."),
       h("button", { class: "btn", disabled: !api || !api.createShortcut, onclick: async () => { const ok = await api.createShortcut(); toast(ok ? "Atalho criado na Área de Trabalho" : "Não consegui criar o atalho"); } }, "Criar atalho")));
+    }
+
+    if (IS_ANDROID) {
+      const b = readBackup();
+      wrap.append(h("div", { class: "panel" }, h("h2", null, "Cópia de segurança"),
+        h("p", null, "O app guarda sozinho uma cópia do seu progresso, das páginas escritas e dos flashcards em ", h("b", null, "Download › Quaderno › progresso.json"), ". Se reinstalar o app, ele volta com tudo."),
+        h("div", { class: "row" },
+          h("button", { class: "btn btn-primary", onclick: () => { toast(writeBackup() ? "Cópia salva" : "Não consegui salvar a cópia (veja a permissão de arquivos)"); render(); } }, "Salvar cópia agora"),
+          b ? h("button", { class: "btn", onclick: () => { if (confirm("Trocar o progresso atual pelo da cópia de " + new Date(b.savedAt || 0).toLocaleString("pt-BR") + "?")) { applyBackup(b); toast("Progresso restaurado"); render(); } } }, "Restaurar a cópia") : null,
+          h("span", { class: "muted small" }, b && b.savedAt ? "Última cópia: " + new Date(b.savedAt).toLocaleString("pt-BR") : "Nenhuma cópia ainda"))));
+      const ver = AQ.contentVersion();
+      wrap.append(h("div", { class: "panel" }, h("h2", null, "Conteúdo do curso"),
+        h("p", null, "Exercícios, páginas dos cadernos e livros, guardados dentro do app" + (ver ? " (versão " + ver + ")" : "") + ". Para instalar uma versão nova, baixe o novo Quaderno-conteudo.zip e toque em Atualizar."),
+        h("button", { class: "btn", onclick: () => { writeBackup(); AQ.openSetup(); } }, "Atualizar conteúdo")));
     }
 
     const voiceSel = h("select", { class: "match", style: "margin:0;font-family:var(--ui)", onchange: (e) => { store.settings.voice = e.target.value; save(); } },
       voices.length ? voices.map((v) => h("option", { value: v.name, selected: v.name === store.settings.voice }, v.name)) : h("option", null, "Nenhuma voz italiana instalada"));
     const rate = h("input", { type: "range", min: "0.6", max: "1.2", step: "0.05", value: store.settings.rate || 0.9, oninput: (e) => { store.settings.rate = parseFloat(e.target.value); save(); } });
-    wrap.append(h("div", { class: "panel" }, h("h2", null, "Voz para pronúncia"),
+    if (IS_ANDROID) wrap.append(h("div", { class: "panel" }, h("h2", null, "Voz para pronúncia"),
+      h("p", null, hasVoice() ? "Usada nos botões de som dos exercícios e flashcards." : "O tablet ainda não tem a voz em italiano. Toque em Instalar voz, escolha Italiano e baixe; depois feche e abra o app."),
+      h("div", { class: "row" }, h("label", { class: "row small muted" }, "Velocidade", rate), h("button", { class: "btn", onclick: () => speak("Ciao! Come stai? Io sto benissimo.") }, icon("speak"), "Testar"),
+        hasVoice() ? null : h("button", { class: "btn", onclick: () => AQ.installVoice() }, "Instalar voz"))));
+    else wrap.append(h("div", { class: "panel" }, h("h2", null, "Voz para pronúncia"),
       h("p", null, hasVoice() ? "Usada nos botões de som dos exercícios e flashcards." : IS_WEB ? "O tablet precisa de uma voz italiana. No Android: Configurações › Gerenciamento geral › Idioma › Texto para fala › Mecanismo do Google › Instalar dados de voz › Italiano." : "O Windows precisa de uma voz italiana. Abra Configurações › Hora e idioma › Fala › Adicionar vozes, escolha Italiano e reinicie o app."),
       h("div", { class: "row" }, voiceSel, h("label", { class: "row small muted" }, "Velocidade", rate), h("button", { class: "btn", onclick: () => speak("Ciao! Come stai? Io sto benissimo.") }, icon("speak"), "Testar"))));
 
     if (IS_WEB) wrap.append(h("div", { class: "panel" }, h("h2", null, "Progresso"), h("p", null, "Dias de estudo, unidades e flashcards."), h("button", { class: "btn", onclick: () => go({ name: "progress" }) }, icon("chart"), "Ver progresso")));
     wrap.append(h("div", { class: "panel" }, h("h2", null, "Apagar progresso"), h("p", null, "Zera exercícios, vídeos assistidos e flashcards. Não dá para desfazer."),
-      h("button", { class: "btn", style: "color:var(--pomodoro)", onclick: () => { if (confirm("Apagar todo o progresso?")) { store.ex = {}; store.videos = {}; store.cards = {}; store.days = {}; save(); toast("Progresso apagado"); render(); } } }, "Apagar todo o progresso")));
+      h("button", { class: "btn", style: "color:var(--pomodoro)", onclick: () => { if (confirm("Apagar todo o progresso?" + (IS_ANDROID ? " A cópia de segurança também será substituída." : ""))) { store.ex = {}; store.videos = {}; store.cards = {}; store.days = {}; save(); toast("Progresso apagado"); render(); } } }, "Apagar todo o progresso")));
     page.append(wrap);
     return page;
   }

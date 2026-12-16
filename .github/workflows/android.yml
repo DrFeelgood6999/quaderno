@@ -1,0 +1,49 @@
+name: App do tablet (Android)
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "app.js", "styles.css", "web.css", "fonts/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Juntar a interface do app
+        run: |
+          W=android/app/src/main/assets/www
+          mkdir -p "$W"
+          cp android/www/* "$W"/
+          cp app.js styles.css web.css "$W"/
+          cp -r fonts "$W"/
+          cp assets/icon-192.png "$W"/icon-192.png
+
+      - name: Gerar o APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          gradle -p android assembleRelease --no-daemon --stacktrace
+          cp android/app/build/outputs/apk/release/app-release.apk Quaderno.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Quaderno 1.${{ github.run_number }}
+          make_latest: "true"
+          body: "App do Quaderno para o tablet. Baixe o Quaderno.apk no tablet e instale por cima da versão anterior: o progresso continua."
+          files: Quaderno.apk
